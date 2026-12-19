@@ -83,6 +83,10 @@ check "HS23 of one instance" "$(near "$(field 1 HS23)" $((800/cpus)))" = yes
 check "no error with one model" "$(field 1 Err_GB6)" = ""
 run $BIN --alternative --multi
 check "no GB6 for several instances" "$rc $(field 2 GB6)" = "0 "
+run $BIN --calibrate=GB7:500
+check "calibrate GB7 with one instance" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 1 4"
+run $BIN --alternative
+check "GB6 and GB7 are separate" "$(near "$(field 1 GB6)" 1000) $(near "$(field 1 GB7)" 500)" = "yes yes"
 awk -F, 'NR==2 {OFS=","; $5 = $5*1.5; $6 = "Another model"; print}' calibration.csv >> calibration.csv.new
 cat calibration.csv.new >> calibration.csv
 run $BIN --alternative

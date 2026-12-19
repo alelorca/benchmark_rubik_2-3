@@ -47,13 +47,14 @@ Print_error('--output can not be used with --multi, all the instances would writ
 
 
 # Alternative scales. In HS23 (HEPScore23) the score is the one of the complete
-# machine with all its CPUs in use. In GB6 (Geekbench 6) it is the single-core one
-my %scale_uses_all_cpus = (HS23 => 1, GB6 => 0);
+# machine with all its CPUs in use. In GB6 and GB7 (Geekbench 6 and 7) it is the
+# single-core one. Their scores are not comparable, so they are different scales
+my %scale_uses_all_cpus = (HS23 => 1, GB6 => 0, GB7 => 0);
 my ($calibrate_scale, $calibrate_score);
 if (defined $calibrate){
 	($calibrate_scale, $calibrate_score) = $calibrate =~ /^(\w+):(\d+(?:\.\d+)?)$/;
 	if (! $calibrate_score or ! exists $scale_uses_all_cpus{$calibrate_scale}){
-		Print_error("--calibrate needs a scale and its score, like HS23:512.5 or GB6:1300");
+		Print_error("--calibrate needs a scale and its score, like HS23:512.5, GB6:1300 or GB7:1100");
 	}
 	Print_error('--calibrate can not be used with --multi, --output or --alternative') if $multi or defined $output or $alternative;
 }
@@ -423,7 +424,8 @@ sub Print_usage{
       --calibrate=SCALE:SCORE
                           Compare with the known score of this machine and add
                           the coefficient to calibration.csv. SCALE is HS23
-                          (score of the complete machine) or GB6 (single-core)
+                          (score of the complete machine), GB6 or GB7
+                          (single-core score of Geekbench 6 or 7)
       --alternative       Print also the estimations for the calibrated scales
       --debug             Debugging information
       --quiet             Do not print Rubik_2^3 output
