@@ -57,6 +57,24 @@ engine 'sleep 0.3; mkdir first 2>/dev/null && exit 0; mkdir second 2>/dev/null &
 run $BIN --multi
 check "error includes the variation" "$rc $(awk -F, 'NR==3 {print ($4/$3 > 0.05) ? "yes" : "no"}' "$TMP/out")" = "0 yes"
 
+# Limit of instances
+engine 'sleep 0.1'
+runs(){ awk -F, 'NR>1 {printf "%s ", $2}' "$TMP/out"; }
+run $BIN --multi
+all=$(runs)
+run $BIN --multi --max-instances=3
+check "limit of instances" "$rc $(runs)" = "0 $(for n in $all; do [ $n -lt 3 ] && printf '%s ' $n; done)3 "
+run $BIN --multi --max-instances=1
+check "limit of one instance" "$rc $(runs)" = "0 1 "
+run $BIN --multi --max-instances=100000
+check "limit over the maximum" "$rc $(runs)" = "0 $all"
+for wrong in 0 -2 abc; do
+  run $BIN --multi --max-instances=$wrong
+  check "limit rejects $wrong" "$rc $rows" = "1 0"
+done
+run $BIN --max-instances=2
+check "limit without multi" "$rc $rows" = "1 0"
+
 # Calibration. The engine always takes about the same, so the result of the same
 # machine has to be close to the score given
 near(){ awk -v a="$1" -v b="$2" 'BEGIN {print (a > 0.75*b && a < 1.25*b) ? "yes" : "no"}'; }

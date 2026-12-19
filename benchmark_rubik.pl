@@ -34,10 +34,10 @@ $| = 1;
 
 # Version
 my $code_version = '1.4';
-my ($help, $version, $license, $debug, $quiet, $single, $multi, $noheader, $output, $calibrate, $alternative);
+my ($help, $version, $license, $debug, $quiet, $single, $multi, $noheader, $output, $calibrate, $alternative, $max_instances);
 
 # The getoptions parses the cli
-GetOptions('help' => \$help, 'version' => \$version, 'license' => \$license, 'debug' => \$debug, 'quiet' => \$quiet, 'single' => \$single, 'multi' => \$multi, 'noheader' => \$noheader, 'output=s' => \$output, 'calibrate=s' => \$calibrate, 'alternative' => \$alternative) or Print_usage(1);
+GetOptions('help' => \$help, 'version' => \$version, 'license' => \$license, 'debug' => \$debug, 'quiet' => \$quiet, 'single' => \$single, 'multi' => \$multi, 'noheader' => \$noheader, 'output=s' => \$output, 'calibrate=s' => \$calibrate, 'alternative' => \$alternative, 'max-instances=i' => \$max_instances) or Print_usage(1);
 Print_error("Unexpected argument '$ARGV[0]'") if @ARGV;
 
 Print_usage(0) if $help;
@@ -45,6 +45,10 @@ Print_version() if $version;
 Print_license() if $license;
 Print_error('--output can not be used with --multi, all the instances would write to the same file') if defined $output and $multi;
 
+if (defined $max_instances){
+	Print_error('--max-instances can only be used with --multi') unless $multi;
+	Print_error('--max-instances needs a number greater than 0') if $max_instances < 1;
+}
 
 # Alternative scales. In HS23 (HEPScore23) the score is the one of the complete
 # machine with all its CPUs in use. In GB6 and GB7 (Geekbench 6 and 7) it is the
@@ -195,6 +199,10 @@ sub Threaded_runs {
 	my @runs;
 	if ( defined $multi ){
 		@runs = Get_processor_runs();
+		if (defined $max_instances and $max_instances < max(@runs)){
+			# The limit itself is always the last run
+			@runs = ((grep { $_ < $max_instances } @runs), $max_instances);
+		}
         }
         elsif (defined $single) {
 		@runs = (1);
@@ -455,6 +463,8 @@ sub Print_usage{
  OPTIONS:
       --single            Run only one instance (default)
       --multi             Run it multiple times in multithreaded mode for scalability
+      --max-instances=N   Limit of simultaneous instances for --multi. Each one
+                          needs about 400 MiB of RAM (default: 4 per CPU)
       --noheader          Do not print header line
       --output=FILE       Generate result file for Rubik_2^3 configuration universe
                           (writing it takes time, so the result is lower)

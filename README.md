@@ -100,6 +100,12 @@ and check if the total equivalent HS06 result is stable.
 ./benchmark_rubik.pl --quiet --multi | tee benchmark_multi.csv
 ```
 
+Without enough memory the system may stop these or other programs. Limit the instances with `--max-instances=N`, which
+is also the last run. For example, for a system with 16 logical CPUs and 16 GiB of RAM (1, 2, 4, 8 and 16 instances):
+```bash
+./benchmark_rubik.pl --quiet --multi --max-instances=16 | tee benchmark_multi.csv
+```
+
 With `--output=FILE` the engine also writes its complete table to a file (about 364 MB). Writing it takes time, so
 do not compare that result with the normal ones. It can not be used with `--multi`.
 
