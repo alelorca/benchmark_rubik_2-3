@@ -93,12 +93,30 @@ run $BIN --calibrate=GB7M:1500
 check "calibrate GB7M with all the CPUs" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 $cpus 5"
 run $BIN --alternative --multi
 row=$(awk -F, -v n="$cpus" 'NR>1 && $2==n {print NR-1}' "$TMP/out")
-check "GB7M with all the CPUs" "$rc $(near "$(field "$row" GB7M)" 1500) $(near "$(field "$row" GB7)" $((500*cpus)))" = "0 yes yes"
+check "GB7 matches both scores" "$rc $(near "$(field 1 GB7)" 500) $(near "$(field "$row" GB7)" 1500)" = "0 yes yes"
+check "GB7M has no column" "$(grep -c GB7M "$TMP/out")" = 0
 awk -F, 'NR==2 {OFS=","; $5 = $5*1.5; $6 = "Another model"; print}' calibration.csv >> calibration.csv.new
 cat calibration.csv.new >> calibration.csv
 run $BIN --alternative
 # Two models with coefficients 1 and 1.5: average 1.25, deviation 0.354
 check "error between models" "$(near "$(field 1 GB6)" 1250) $(near "$(field 1 Err_GB6)" 354)" = "yes yes"
+cp calibration.csv saved.csv
+# Coefficients 7290 for 1 and 5832 for all the CPUs, so GB7 is 10 and 8 times
+# the HS06, and follows the logarithm for 2. This does not depend on the time
+ratio(){ awk -v a="$(field "$1" GB7)" -v b="$(field "$1" Total_HS06)" -v n="$2" -v cpus="$cpus" \
+  'BEGIN {r = 10*(1 - 0.2*log(n)/log(cpus)); print (a/b > 0.995*r && a/b < 1.005*r) ? "yes" : "no"}'; }
+header=$(head -1 saved.csv)
+printf '%s\n' "$header" "GB7,1,1,1,7290,A,x" "GB7M,1,$cpus,1,5832,A,x" > calibration.csv
+run $BIN --alternative --multi
+last=$(($(wc -l < "$TMP/out") - 1))
+check "GB7 ratio for 1" "$rc $(ratio 1 1)" = "0 yes"
+check "GB7 ratio for 2" "$(field 2 N_threads) $(ratio 2 2)" = "2 yes"
+check "GB7 ratio for all the CPUs" "$(ratio "$row" "$cpus")" = yes
+check "GB7 ratio for more than the CPUs" "$(ratio "$last" "$cpus")" = yes
+printf '%s\n' "$header" "GB7,1,1,1,7290,A,x" "GB7M,1,$cpus,1,5832,B,x" > calibration.csv
+run $BIN --alternative
+check "GB7M without GB7 of the same CPU" "$rc $rows" = "1 0"
+mv saved.csv calibration.csv
 echo "GB6,nonsense" >> calibration.csv
 run $BIN --alternative
 check "wrong calibration file" "$rc $rows" = "1 0"

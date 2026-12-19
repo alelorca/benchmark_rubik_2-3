@@ -246,6 +246,7 @@ sub Run_instances {
 ########################################################################
 sub Calibrate {
 	my $run = $scale_uses_all_cpus{$calibrate_scale} ? Get_processors() : 1;
+	Print_error("$calibrate_scale needs a machine with several CPUs") if $calibrate_scale =~ /M$/ and $run < 2;
 	my $elapsed = average(map { $_->{ELAPSED} } Run_instances($run));
 	my $coefficient = Truncate($calibrate_score / $run * $elapsed);
 	my ($cpu) = `/bin/grep -m1 '^model name' /proc/cpuinfo` =~ /:\s*(.*)$/m;
@@ -279,22 +280,53 @@ sub Get_alternative_coefficients {
 		if (! defined $cpu or ! exists $scale_uses_all_cpus{$scale} or $coefficient !~ /^\d+(\.\d+)?$/){
 			Print_error("Wrong line $. in $calibration_file");
 		}
-		push(@{$measured{$scale}{$cpu}}, $coefficient);
+		if ($scale =~ /M$/ and $run !~ /^([2-9]|[1-9]\d+)$/){
+			Print_error("Wrong line $. in $calibration_file, a multi-core score needs several CPUs");
+		}
+		push(@{$measured{$scale}{$cpu}}, [$coefficient, $run]);
 	}
 	close($file);
 	Print_error("There are no calibrations in $calibration_file") unless %measured;
 	my %coefficients;
-	foreach my $scale (keys %measured){
-		my @models = map { average(@$_) } values %{$measured{$scale}};
-		my $average = average(@models);
-		my $n = scalar @models;
-		# The differences between models are unknown with only one. Then the
-		# relative error is the one of the HS06 coefficient, as a minimum
-		my ($coef, $coef_error) = @{Get_coefficients()};
-		my $error = $n > 1 ? std_dev($average, @models) * sqrt($n/($n-1)) : $average * $coef_error / $coef;
-		$coefficients{$scale} = [$average, $error];
+	foreach my $scale (grep { ! /M$/ } keys %measured){
+		my %single = map { $_ => average(map { $_->[0] } @{$measured{$scale}{$_}}) } keys %{$measured{$scale}};
+		$coefficients{$scale} = [Average_models(values %single), 0, 0];
+	}
+	# The multi-core score is lower than the sum of the single-core ones. The
+	# coefficient for n CPUs is C*(1 + slope*ln(n)), where C is the single-core
+	# one and the slope makes it match the multi-core score of the same CPU
+	foreach my $multi_scale (grep { /M$/ } keys %measured){
+		(my $scale = $multi_scale) =~ s/M$//;
+		my @slopes;
+		foreach my $cpu (keys %{$measured{$multi_scale}}){
+			if (! exists $measured{$scale}{$cpu}){
+				Print_error("The calibration $multi_scale needs also $scale for the same CPU: $cpu");
+			}
+			my $single = average(map { $_->[0] } @{$measured{$scale}{$cpu}});
+			push(@slopes, average(map { ($_->[0]/$single - 1)/log($_->[1]) } @{$measured{$multi_scale}{$cpu}}));
+		}
+		my ($slope, $slope_error) = Average_models(@slopes);
+		# With only one model its error is already in the one of C
+		@{$coefficients{$scale}}[2,3] = ($slope, @slopes > 1 ? $slope_error : 0);
 	}
 	return %coefficients;
+}
+########################################################################
+#                                                                      #
+#   Sub Average_models                                                 #
+#   argument: one value for each CPU model                             #
+#   Returns the average and its error                                  #
+#                                                                      #
+########################################################################
+sub Average_models {
+	my @models = @_;
+	my $average = average(@models);
+	my $n = scalar @models;
+	# The differences between models are unknown with only one. Then the
+	# relative error is the one of the HS06 coefficient, as a minimum
+	my ($coef, $coef_error) = @{Get_coefficients()};
+	my $error = $n > 1 ? std_dev($average, @models) * sqrt($n/($n-1)) : $average * $coef_error / $coef;
+	return ($average, $error);
 }
 ########################################################################
 #                                                                      #
@@ -305,9 +337,14 @@ sub Get_alternative_coefficients {
 ########################################################################
 sub Build_alternative {
 	my ($scale, $n, $e, $e_stddev) = @_;
-	my ($coefficient, $coefficient_error) = @{$alternative_coefficients{$scale}};
-	my $value = $n * $coefficient / $e;
-	return Truncate($value) . ',' . Truncate($value * sqrt(($coefficient_error/$coefficient)**2 + ($e_stddev/$e)**2));
+	my ($coefficient, $coefficient_error, $slope, $slope_error) = @{$alternative_coefficients{$scale}};
+	# More instances than CPUs do not use more cores
+	my $log_cpus = log(min($n, Get_processors()));
+	my $factor = 1 + $slope * $log_cpus;
+	Print_error("The calibration of $scale is not valid for $n instances") if $factor <= 0;
+	my $value = $n * $coefficient * $factor / $e;
+	my $relative_error = sqrt(($coefficient_error/$coefficient)**2 + ($slope_error*$log_cpus/$factor)**2 + ($e_stddev/$e)**2);
+	return Truncate($value) . ',' . Truncate($value * $relative_error);
 }
 ########################################################################
 #                                                                      #
@@ -426,7 +463,8 @@ sub Print_usage{
                           the coefficient to calibration.csv. SCALE is HS23
                           (score of the complete machine), GB6 or GB7
                           (single-core score of Geekbench 6 or 7),
-                          GB6M or GB7M (multi-core score)
+                          GB6M or GB7M (multi-core score, together with
+                          the single-core one of the same machine)
       --alternative       Print also the estimations for the calibrated scales
       --debug             Debugging information
       --quiet             Do not print Rubik_2^3 output

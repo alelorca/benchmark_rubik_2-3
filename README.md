@@ -183,11 +183,18 @@ Then `--alternative` adds two columns for each calibrated scale, for example `GB
  - The error includes the standard deviation between models. With only one model that is unknown, so the relative
    error of the HS06 coefficient (1.2%) is used. Take it as a minimum, the real one can be much larger.
  - The values are the total of all the instances, like `Total_HS06`.
- - Use GB6 and GB7 for one instance. With several they are the sum of equivalent single-core scores, which is higher
-   than the multi-core score of Geekbench, because there the cores can cooperate in the same task. As an example, for
-   an Intel i5-8500 the sum for 6 instances is 6745 and the multi-core score of Geekbench 7 is 5811.
- - Use GB6M, GB7M and HS23 for one instance per logical CPU, as they are calibrated. The multi-core score of Geekbench
-   does not grow in proportion to the cores, so GB6M and GB7M are less reliable for a very different number of them.
+ - HS23 is calibrated with all the CPUs in use, so it is most reliable for one instance per logical CPU.
+ - With only GB6 or GB7 calibrated, the value for several instances is the sum of equivalent single-core scores. This is
+   higher than the multi-core score of Geekbench, because there the cores can cooperate in the same task.
+ - With also GB6M or GB7M, the same column follows the multi-core score. The coefficient for `n` instances is
+
+   `C(n) = C(1) * (1 + s * ln(n))`
+
+   where `s` makes it match both scores, the single-core one with 1 instance and the multi-core one with all the CPUs.
+   Above the number of CPUs `n` does not grow any more. With several CPU models `s` is the average.
+
+As an example, an Intel i5-8500 (6 cores) with scores 1417 and 5811 in Geekbench 7 has `s = -0.077`. The shape
+between both points is an assumption, and so is any value for more cores than the calibrated machines.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
