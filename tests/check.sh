@@ -89,6 +89,11 @@ run $BIN --calibrate=GB7:500
 check "calibrate GB7 with one instance" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 1 4"
 run $BIN --alternative
 check "GB6 and GB7 are separate" "$(near "$(field 1 GB6)" 1000) $(near "$(field 1 GB7)" 500)" = "yes yes"
+run $BIN --calibrate=GB7M:1500
+check "calibrate GB7M with all the CPUs" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 $cpus 5"
+run $BIN --alternative --multi
+row=$(awk -F, -v n="$cpus" 'NR>1 && $2==n {print NR-1}' "$TMP/out")
+check "GB7M with all the CPUs" "$rc $(near "$(field "$row" GB7M)" 1500) $(near "$(field "$row" GB7)" $((500*cpus)))" = "0 yes yes"
 awk -F, 'NR==2 {OFS=","; $5 = $5*1.5; $6 = "Another model"; print}' calibration.csv >> calibration.csv.new
 cat calibration.csv.new >> calibration.csv
 run $BIN --alternative

@@ -151,13 +151,15 @@ The HS06 values use a fixed coefficient, 729 divided by the elapsed seconds, whi
 recent CPUs. It stays the same so that old and new results are comparable. Its error does not include
 the differences between CPU families, which can be much larger.
 
-The results can also be given in three current scales, once they are calibrated in machines with a known score:
+The results can also be given in other current scales, once they are calibrated in machines with a known score:
 
 | Scale | Benchmark | Score to use | Instances |
 |-------|-----------|--------------|-----------|
 | HS23  | HEPScore23 [3] | Complete machine, from your own run or the table in [4] | One per logical CPU |
 | GB6   | Geekbench 6 [5] | Single-core | 1 |
 | GB7   | Geekbench 7 [5] | Single-core | 1 |
+| GB6M  | Geekbench 6 [5] | Multi-core | One per logical CPU |
+| GB7M  | Geekbench 7 [5] | Multi-core | One per logical CPU |
 
 The scores of Geekbench 6 and 7 are not comparable with each other, so use the scale of the version you ran.
 
@@ -166,23 +168,26 @@ Do it in a machine without any other load:
 # Example scores, use the ones of your machine
 ./benchmark_rubik.pl --quiet --calibrate=GB6:1300
 ./benchmark_rubik.pl --quiet --calibrate=GB7:1100
+./benchmark_rubik.pl --quiet --calibrate=GB7M:4500
 ./benchmark_rubik.pl --quiet --calibrate=HS23:512.5
 ```
 Each run adds a line to `calibration.csv`, with the coefficient (score per instance multiplied by the elapsed seconds)
 and the CPU model. With a score from the table, check that your machine has the same CPU, number of sockets and
 hyper-threading setting. Lines from several machines can be joined in the same file, with only one header.
 
-Then `--alternative` adds the columns `GB6,Err_GB6`, `GB7,Err_GB7` and `HS23,Err_HS23` for the calibrated scales:
+Then `--alternative` adds two columns for each calibrated scale, for example `GB7,Err_GB7`:
 ```bash
 ./benchmark_rubik.pl --quiet --alternative
 ```
  - The coefficient is the average of the CPU models, where each model counts once.
  - The error includes the standard deviation between models. With only one model that is unknown, so the relative
    error of the HS06 coefficient (1.2%) is used. Take it as a minimum, the real one can be much larger.
- - The values are the total of all the instances, like `Total_HS06`. With several instances GB6 and GB7 are the sum
-   of equivalent single-core scores. They are not the multi-core score of Geekbench, where the cores can cooperate in
-   the same task, so do not compare them with it.
- - HS23 is calibrated with all the CPUs in use, so it is most reliable when there is one instance per logical CPU.
+ - The values are the total of all the instances, like `Total_HS06`.
+ - Use GB6 and GB7 for one instance. With several they are the sum of equivalent single-core scores, which is higher
+   than the multi-core score of Geekbench, because there the cores can cooperate in the same task. As an example, for
+   an Intel i5-8500 the sum for 6 instances is 6745 and the multi-core score of Geekbench 7 is 5811.
+ - Use GB6M, GB7M and HS23 for one instance per logical CPU, as they are calibrated. The multi-core score of Geekbench
+   does not grow in proportion to the cores, so GB6M and GB7M are less reliable for a very different number of them.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
