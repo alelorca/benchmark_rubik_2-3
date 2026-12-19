@@ -80,9 +80,11 @@ check "default columns do not change" "$(head -1 "$TMP/out")" = "Hostname,N_thre
 run $BIN --alternative
 check "GB6 of the same machine" "$rc $(near "$(field 1 GB6)" 1000)" = "0 yes"
 check "HS23 of one instance" "$(near "$(field 1 HS23)" $((800/cpus)))" = yes
-check "no error with one model" "$(field 1 Err_GB6)" = ""
+# 9/729 of 1000
+check "error with one model" "$(near "$(field 1 Err_GB6)" 12)" = yes
 run $BIN --alternative --multi
-check "no GB6 for several instances" "$rc $(field 2 GB6)" = "0 "
+check "GB6 of several instances is the total" "$rc $(near "$(field 2 GB6)" $((1000*$(field 2 N_threads))))" = "0 yes"
+check "error of GB6 of several instances" "$(awk -v e="$(field 2 Err_GB6)" 'BEGIN {print (e > 0) ? "yes" : "no"}')" = yes
 run $BIN --calibrate=GB7:500
 check "calibrate GB7 with one instance" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 1 4"
 run $BIN --alternative

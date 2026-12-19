@@ -177,9 +177,11 @@ Then `--alternative` adds the columns `GB6,Err_GB6`, `GB7,Err_GB7` and `HS23,Err
 ./benchmark_rubik.pl --quiet --alternative
 ```
  - The coefficient is the average of the CPU models, where each model counts once.
- - The error includes the standard deviation between models. It is empty with only one model, because then it is unknown.
- - GB6 and GB7 are empty when there are several instances. The multi-core scores of Geekbench are not used: there
-   the cores can cooperate in the same task, while here the instances are independent.
+ - The error includes the standard deviation between models. With only one model that is unknown, so the relative
+   error of the HS06 coefficient (1.2%) is used. Take it as a minimum, the real one can be much larger.
+ - The values are the total of all the instances, like `Total_HS06`. With several instances GB6 and GB7 are the sum
+   of equivalent single-core scores. They are not the multi-core score of Geekbench, where the cores can cooperate in
+   the same task, so do not compare them with it.
  - HS23 is calibrated with all the CPUs in use, so it is most reliable when there is one instance per logical CPU.
 
 ## References

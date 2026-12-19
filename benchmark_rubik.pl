@@ -287,8 +287,10 @@ sub Get_alternative_coefficients {
 		my @models = map { average(@$_) } values %{$measured{$scale}};
 		my $average = average(@models);
 		my $n = scalar @models;
-		# Nothing is known about the error with only one model
-		my $error = $n > 1 ? std_dev($average, @models) * sqrt($n/($n-1)) : undef;
+		# The differences between models are unknown with only one. Then the
+		# relative error is the one of the HS06 coefficient, as a minimum
+		my ($coef, $coef_error) = @{Get_coefficients()};
+		my $error = $n > 1 ? std_dev($average, @models) * sqrt($n/($n-1)) : $average * $coef_error / $coef;
 		$coefficients{$scale} = [$average, $error];
 	}
 	return %coefficients;
@@ -296,17 +298,14 @@ sub Get_alternative_coefficients {
 ########################################################################
 #                                                                      #
 #   Sub Build_alternative                                              #
-#   Result and error in an alternative scale, separated by a comma.    #
-#   They are empty if they are unknown                                 #
+#   Total of all the instances and its error in an alternative scale,  #
+#   separated by a comma                                               #
 #                                                                      #
 ########################################################################
 sub Build_alternative {
 	my ($scale, $n, $e, $e_stddev) = @_;
-	# The single-core scales have no meaning for several instances
-	return ',' if $n > 1 and ! $scale_uses_all_cpus{$scale};
 	my ($coefficient, $coefficient_error) = @{$alternative_coefficients{$scale}};
 	my $value = $n * $coefficient / $e;
-	return Truncate($value) . ',' unless defined $coefficient_error;
 	return Truncate($value) . ',' . Truncate($value * sqrt(($coefficient_error/$coefficient)**2 + ($e_stddev/$e)**2));
 }
 ########################################################################
