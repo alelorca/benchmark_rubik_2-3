@@ -7,8 +7,9 @@
 2. [Features](#features)
 3. [Usage](#usage)
 4. [Output](#output)
-5. [References](#references)
-6. [License](#license)
+5. [Calibration](#calibration)
+6. [References](#references)
+7. [License](#license)
 
 ## Installation
 
@@ -145,10 +146,44 @@ $ md5sum rubik_2^3.log
 ed8bf80a8e34d0926b87ab7fa2932988  rubik_2^3.log
 ```
 
+## Calibration
+The HS06 values use a fixed coefficient, 729 divided by the elapsed seconds, which has not been fitted again for
+recent CPUs. It stays the same so that old and new results are comparable. Its error does not include
+the differences between CPU families, which can be much larger.
+
+The results can also be given in two current scales, once they are calibrated in machines with a known score:
+
+| Scale | Benchmark | Score to use | Instances |
+|-------|-----------|--------------|-----------|
+| HS23  | HEPScore23 [3] | Complete machine, from your own run or the table in [4] | One per logical CPU |
+| GB6   | Geekbench 6 [5] | Single-core | 1 |
+
+Do it in a machine without any other load:
+```bash
+# Example scores, use the ones of your machine
+./benchmark_rubik.pl --quiet --calibrate=GB6:1300
+./benchmark_rubik.pl --quiet --calibrate=HS23:512.5
+```
+Each run adds a line to `calibration.csv`, with the coefficient (score per instance multiplied by the elapsed seconds)
+and the CPU model. With a score from the table, check that your machine has the same CPU, number of sockets and
+hyper-threading setting. Lines from several machines can be joined in the same file, with only one header.
+
+Then `--alternative` adds the columns `GB6,Err_GB6` and `HS23,Err_HS23` for the calibrated scales:
+```bash
+./benchmark_rubik.pl --quiet --alternative
+```
+ - The coefficient is the average of the CPU models, where each model counts once.
+ - The error includes the standard deviation between models. It is empty with only one model, because then it is unknown.
+ - GB6 is empty when there are several instances. The multi-core score of Geekbench 6 is not used: there the cores
+   cooperate in the same task, while here the instances are independent.
+ - HS23 is calibrated with all the CPUs in use, so it is most reliable when there is one instance per logical CPU.
+
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
 2. Rubik_2^3: <https://github.com/alelorca/rubik_2-3/>
 3. HEPScore: A new CPU benchmark for the WLCG, <https://arxiv.org/abs/2306.08118>
+4. HEPScore23 results: <https://w3.hepix.org/benchmarking/scores_HS23.html>
+5. Geekbench 6: <https://www.geekbench.com/>
 
 ## License
 This project is licensed under the Apache v2 License - see the LICENSE file for details.

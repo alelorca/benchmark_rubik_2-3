@@ -34,10 +34,10 @@ $| = 1;
 
 # Version
 my $code_version = '1.4';
-my ($help, $version, $license, $debug, $quiet, $single, $multi, $noheader, $output);
+my ($help, $version, $license, $debug, $quiet, $single, $multi, $noheader, $output, $calibrate, $alternative);
 
 # The getoptions parses the cli
-GetOptions('help' => \$help, 'version' => \$version, 'license' => \$license, 'debug' => \$debug, 'quiet' => \$quiet, 'single' => \$single, 'multi' => \$multi, 'noheader' => \$noheader, 'output=s' => \$output) or Print_usage(1);
+GetOptions('help' => \$help, 'version' => \$version, 'license' => \$license, 'debug' => \$debug, 'quiet' => \$quiet, 'single' => \$single, 'multi' => \$multi, 'noheader' => \$noheader, 'output=s' => \$output, 'calibrate=s' => \$calibrate, 'alternative' => \$alternative) or Print_usage(1);
 Print_error("Unexpected argument '$ARGV[0]'") if @ARGV;
 
 Print_usage(0) if $help;
@@ -45,6 +45,18 @@ Print_version() if $version;
 Print_license() if $license;
 Print_error('--output can not be used with --multi, all the instances would write to the same file') if defined $output and $multi;
 
+
+# Alternative scales. In HS23 (HEPScore23) the score is the one of the complete
+# machine with all its CPUs in use. In GB6 (Geekbench 6) it is the single-core one
+my %scale_uses_all_cpus = (HS23 => 1, GB6 => 0);
+my ($calibrate_scale, $calibrate_score);
+if (defined $calibrate){
+	($calibrate_scale, $calibrate_score) = $calibrate =~ /^(\w+):(\d+(?:\.\d+)?)$/;
+	if (! $calibrate_score or ! exists $scale_uses_all_cpus{$calibrate_scale}){
+		Print_error("--calibrate needs a scale and its score, like HS23:512.5 or GB6:1300");
+	}
+	Print_error('--calibrate can not be used with --multi, --output or --alternative') if $multi or defined $output or $alternative;
+}
 
 # Preparing the execution
 my $hostname = hostname();
@@ -60,12 +72,20 @@ if ( ! -e $executable and -e $directory . 'Makefile' ){
 }
 Print_error("The binary $executable does not exist") if ! -e $executable;
 
+my $calibration_file = $directory . 'calibration.csv';
+my $calibration_header = 'Scale,Score,N_threads,Elapsed,Coefficient,CPU,Date';
+my %alternative_coefficients = $alternative ? Get_alternative_coefficients() : ();
 # The measurement of time is written to the descriptor 3, which is what we
 # read. The output of the engine goes to stderr, or nowhere if quiet
 my $redirection = defined $quiet ? '3>&1 1>/dev/null' : '3>&1 1>&2';
 
 
-Threaded_runs();
+if (defined $calibrate){
+	Calibrate();
+}
+else {
+	Threaded_runs();
+}
 
 ########################################################################
 #                                                                      #
@@ -129,7 +149,9 @@ sub std_dev {
 #                                                                      #
 ########################################################################
 sub  Print_threaded_result_header{
-        print "Hostname,N_threads,Total_HS06,Err_Total_HS06,Avg_HS06,Err_Avg_HS06,CPU(%)\n";
+	my $header = 'Hostname,N_threads,Total_HS06,Err_Total_HS06,Avg_HS06,Err_Avg_HS06,CPU(%)';
+	$header .= ",$_,Err_$_" foreach sort keys %alternative_coefficients;
+	print "$header\n";
 }
 ########################################################################
 #                                                                      #
@@ -158,7 +180,9 @@ sub Build_threaded_result {
         # Cuadrature sum of syst + stat. errors
 	my $average_err = Truncate(sqrt($average_stddev * $average_stddev + max(@err_array)*max(@err_array)));
 	my $cpu_percentage = Truncate(average(@cpu_array));
-	print "$hostname,$n_thr,$total,$total_err,$average,$average_err,$cpu_percentage\n";
+	my $line = "$hostname,$n_thr,$total,$total_err,$average,$average_err,$cpu_percentage";
+	$line .= ',' . Build_alternative($_, $n_thr, $e_avg, $e_stddev) foreach sort keys %alternative_coefficients;
+	print "$line\n";
 }
 ########################################################################
 #                                                                      #
@@ -181,25 +205,108 @@ sub Threaded_runs {
 		Print_threaded_result_header();
 	}
 	foreach my $run (@runs){
-		my @threaded_result_run;
-		Print_debug("Running simultaneously on $run threads...");
-		my @threads_run;
-		for (my $thr_id=0; $thr_id!=$run; $thr_id++){
-			my $thr = threads->create(sub{Run_rubik()});
-			push(@threads_run, $thr);
-		}
-		# Let us wait for the results
-		foreach (@threads_run){
-			push(@threaded_result_run, $_->join());
-		}
-		# A failed instance would look like a very fast one, so there is
-		# no result unless all of them finished. More would also fail
-		my @failures = grep { defined } map { $_->{FAILURE} } @threaded_result_run;
-		if (@failures){
-			Print_error(scalar(@failures) . " of $run instances failed, no result for them: $failures[0]");
-		}
-		Build_threaded_result(@threaded_result_run);
+		Build_threaded_result(Run_instances($run));
 	}
+}
+########################################################################
+#                                                                      #
+#   Sub Run_instances                                                  #
+#   argument: number of simultaneous instances                         #
+#                                                                      #
+########################################################################
+sub Run_instances {
+	my $run = shift;
+	my @threaded_result_run;
+	Print_debug("Running simultaneously on $run threads...");
+	my @threads_run;
+	for (my $thr_id=0; $thr_id!=$run; $thr_id++){
+		my $thr = threads->create(sub{Run_rubik()});
+		push(@threads_run, $thr);
+	}
+	# Let us wait for the results
+	foreach (@threads_run){
+		push(@threaded_result_run, $_->join());
+	}
+	# A failed instance would look like a very fast one, so there is
+	# no result unless all of them finished. More would also fail
+	my @failures = grep { defined } map { $_->{FAILURE} } @threaded_result_run;
+	if (@failures){
+		Print_error(scalar(@failures) . " of $run instances failed, no result for them: $failures[0]");
+	}
+	return @threaded_result_run;
+}
+########################################################################
+#                                                                      #
+#   Sub Calibrate                                                      #
+#   Compares the elapsed time with the known score of this machine and #
+#   adds the coefficient to the calibration file                       #
+#                                                                      #
+########################################################################
+sub Calibrate {
+	my $run = $scale_uses_all_cpus{$calibrate_scale} ? Get_processors() : 1;
+	my $elapsed = average(map { $_->{ELAPSED} } Run_instances($run));
+	my $coefficient = Truncate($calibrate_score / $run * $elapsed);
+	my ($cpu) = `/bin/grep -m1 '^model name' /proc/cpuinfo` =~ /:\s*(.*)$/m;
+	$cpu = 'unknown' unless defined $cpu;
+	$cpu =~ s/[,"]/ /g;
+	my ($day, $month, $year) = (localtime())[3,4,5];
+	my $date = sprintf('%04d-%02d-%02d', $year+1900, $month+1, $day);
+	my $is_new = ! -s $calibration_file;
+	open(my $file, '>>', $calibration_file) or Print_error("The file $calibration_file can not be written: $!");
+	print $file "$calibration_header\n" if $is_new;
+	my $line = join(',', $calibrate_scale, $calibrate_score, $run, Truncate($elapsed), $coefficient, $cpu, $date);
+	print $file "$line\n";
+	close($file) or Print_error("The file $calibration_file can not be written: $!");
+	print "$calibration_header\n" unless $noheader;
+	print "$line\n";
+}
+########################################################################
+#                                                                      #
+#   Sub Get_alternative_coefficients                                   #
+#   Reads the calibration file. Every CPU model counts once, and the   #
+#   error is the standard deviation between models                     #
+#                                                                      #
+########################################################################
+sub Get_alternative_coefficients {
+	open(my $file, '<', $calibration_file) or Print_error("--alternative needs the file $calibration_file, made by --calibrate");
+	my %measured;
+	while (my $line = <$file>){
+		chomp($line);
+		next if $line eq $calibration_header or $line =~ /^\s*$/;
+		my ($scale, $score, $run, $elapsed, $coefficient, $cpu) = split(/,/, $line);
+		if (! defined $cpu or ! exists $scale_uses_all_cpus{$scale} or $coefficient !~ /^\d+(\.\d+)?$/){
+			Print_error("Wrong line $. in $calibration_file");
+		}
+		push(@{$measured{$scale}{$cpu}}, $coefficient);
+	}
+	close($file);
+	Print_error("There are no calibrations in $calibration_file") unless %measured;
+	my %coefficients;
+	foreach my $scale (keys %measured){
+		my @models = map { average(@$_) } values %{$measured{$scale}};
+		my $average = average(@models);
+		my $n = scalar @models;
+		# Nothing is known about the error with only one model
+		my $error = $n > 1 ? std_dev($average, @models) * sqrt($n/($n-1)) : undef;
+		$coefficients{$scale} = [$average, $error];
+	}
+	return %coefficients;
+}
+########################################################################
+#                                                                      #
+#   Sub Build_alternative                                              #
+#   Result and error in an alternative scale, separated by a comma.    #
+#   They are empty if they are unknown                                 #
+#                                                                      #
+########################################################################
+sub Build_alternative {
+	my ($scale, $n, $e, $e_stddev) = @_;
+	# The single-core scales have no meaning for several instances
+	return ',' if $n > 1 and ! $scale_uses_all_cpus{$scale};
+	my ($coefficient, $coefficient_error) = @{$alternative_coefficients{$scale}};
+	my $value = $n * $coefficient / $e;
+	return Truncate($value) . ',' unless defined $coefficient_error;
+	return Truncate($value) . ',' . Truncate($value * sqrt(($coefficient_error/$coefficient)**2 + ($e_stddev/$e)**2));
 }
 ########################################################################
 #                                                                      #
@@ -313,6 +420,11 @@ sub Print_usage{
       --noheader          Do not print header line
       --output=FILE       Generate result file for Rubik_2^3 configuration universe
                           (writing it takes time, so the result is lower)
+      --calibrate=SCALE:SCORE
+                          Compare with the known score of this machine and add
+                          the coefficient to calibration.csv. SCALE is HS23
+                          (score of the complete machine) or GB6 (single-core)
+      --alternative       Print also the estimations for the calibrated scales
       --debug             Debugging information
       --quiet             Do not print Rubik_2^3 output
  HELP and ABOUT:

@@ -25,7 +25,7 @@ ENGINE_VERSION:=v1.0.1
 CXXFLAGS=-O2 -fPIC -pthread --static
 CXX=g++
 OBJECTS:=run_rubik.o rubik.o
-PACKAGE:=Makefile README.md LICENSE benchmark_rubik.pl tests/check.sh
+PACKAGE:=Makefile README.md LICENSE benchmark_rubik.pl tests/check.sh $(wildcard calibration.csv)
 
 .PHONY: all check tgz clean
 

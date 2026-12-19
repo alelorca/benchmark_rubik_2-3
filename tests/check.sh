@@ -57,6 +57,44 @@ engine 'sleep 0.3; mkdir first 2>/dev/null && exit 0; mkdir second 2>/dev/null &
 run $BIN --multi
 check "error includes the variation" "$rc $(awk -F, 'NR==3 {print ($4/$3 > 0.05) ? "yes" : "no"}' "$TMP/out")" = "0 yes"
 
+# Calibration. The engine always takes about the same, so the result of the same
+# machine has to be close to the score given
+near(){ awk -v a="$1" -v b="$2" 'BEGIN {print (a > 0.75*b && a < 1.25*b) ? "yes" : "no"}'; }
+field(){ awk -F, -v row="$1" -v name="$2" 'NR==1 {for (i=1; i<=NF; i++) if ($i == name) c=i; if (!c) print "missing"} NR==row+1 {print $c}' "$TMP/out"; }
+engine 'sleep 0.5'
+cpus=$(grep -c ^processor /proc/cpuinfo)
+run $BIN --alternative
+check "alternative without calibration" "$rc $rows" = "1 0"
+for wrong in HS23 HS23: HS23:0 HS23:abc XX:10 GB6:-5; do
+  run $BIN --calibrate=$wrong
+  check "calibrate rejects $wrong" "$rc $(ls calibration.csv 2>/dev/null)" = "1 "
+done
+run $BIN --calibrate=GB6:10 --multi
+check "calibrate with multi" "$rc $(ls calibration.csv 2>/dev/null)" = "1 "
+run $BIN --calibrate=GB6:1000
+check "calibrate GB6 with one instance" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 1 2"
+run $BIN --calibrate=HS23:800
+check "calibrate HS23 with all the CPUs" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 $cpus 3"
+run $BIN
+check "default columns do not change" "$(head -1 "$TMP/out")" = "Hostname,N_threads,Total_HS06,Err_Total_HS06,Avg_HS06,Err_Avg_HS06,CPU(%)"
+run $BIN --alternative
+check "GB6 of the same machine" "$rc $(near "$(field 1 GB6)" 1000)" = "0 yes"
+check "HS23 of one instance" "$(near "$(field 1 HS23)" $((800/cpus)))" = yes
+check "no error with one model" "$(field 1 Err_GB6)" = ""
+run $BIN --alternative --multi
+check "no GB6 for several instances" "$rc $(field 2 GB6)" = "0 "
+awk -F, 'NR==2 {OFS=","; $5 = $5*1.5; $6 = "Another model"; print}' calibration.csv >> calibration.csv.new
+cat calibration.csv.new >> calibration.csv
+run $BIN --alternative
+# Two models with coefficients 1 and 1.5: average 1.25, deviation 0.354
+check "error between models" "$(near "$(field 1 GB6)" 1250) $(near "$(field 1 Err_GB6)" 354)" = "yes yes"
+echo "GB6,nonsense" >> calibration.csv
+run $BIN --alternative
+check "wrong calibration file" "$rc $rows" = "1 0"
+engine 'exit 1'; rm calibration.csv
+run $BIN --calibrate=GB6:1000
+check "no calibration if the engine fails" "$rc $(ls calibration.csv 2>/dev/null)" = "1 "
+
 mv "rubik_2^3" gone
 run $BIN
 check "no engine" "$rc $rows" = "1 0"

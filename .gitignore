@@ -3,5 +3,6 @@
 
 # Results and packages
 *.csv
+!/calibration.csv
 *.log
 *.tgz
