@@ -8,8 +8,9 @@
 3. [Usage](#usage)
 4. [Output](#output)
 5. [Calibration](#calibration)
-6. [References](#references)
-7. [License](#license)
+6. [Changes](#changes)
+7. [References](#references)
+8. [License](#license)
 
 ## Installation
 
@@ -218,6 +219,19 @@ The error of GB7 is about 13% for one instance and 18% for 48 cores. The Gold 52
 CPUs before knowing its scores, and the prediction was 8 to 9% too low. All of them are Intel, so other CPUs can differ more. The
 scores of both Xeon are from published results of other servers with the same CPUs, approximate for the Gold 5215 and
 with Windows for the Gold 6248R.
+
+## Changes
+
+### 1.4 (19 December 2026)
+- A run where some instances fail has no result. Before, they could raise the total.
+- `--calibrate` and `--alternative` give the results also in the scales of HEPScore23 and Geekbench.
+- `--max-instances` limits the simultaneous instances of `--multi`.
+- The error of the total includes the variation between instances.
+- The packages `time` and `perl-Sys-Hostname` are not needed any more.
+- The version of the engine is fixed, v1.0.1, so that the results stay comparable.
+- `make check` tests the script.
+
+The coefficient of the HS06 values is the same as in the previous versions.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
