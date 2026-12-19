@@ -209,7 +209,8 @@ an Intel i7-11700, and the one of HEPScore23 for the Intel Xeon Gold 6248R, so `
 about 13% for one instance and 20% for 16, because the coefficients of both CPUs are quite different.
 
 As an example, an Intel i5-8500 (6 cores) with scores 1417 and 5811 in Geekbench 7 has `s = -0.077`. The shape
-between both points is an assumption, and so is any value for more cores than the calibrated machines.
+between both points is an assumption. GB7 has only been calibrated with CPUs of 6 and 8 cores, so do not rely on its
+values for many more instances. In a server with 48 cores they are probably too high.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
