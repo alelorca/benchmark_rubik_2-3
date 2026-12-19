@@ -199,6 +199,10 @@ Then `--alternative` adds two columns for each calibrated scale, for example `GB
    where `s` makes it match both scores, the single-core one with 1 instance and the multi-core one with all the CPUs.
    Above the number of CPUs `n` does not grow any more. With several CPU models `s` is the average.
 
+The file `calibration.csv` of the repository already has the calibration of Geekbench 7 for two CPUs, an Intel i5-8500 and
+an Intel i7-11700, so `--alternative` works without any other. Your own calibrations are added to them. The error is
+about 13% for one instance and 20% for 16, because the coefficients of both CPUs are quite different.
+
 As an example, an Intel i5-8500 (6 cores) with scores 1417 and 5811 in Geekbench 7 has `s = -0.077`. The shape
 between both points is an assumption, and so is any value for more cores than the calibrated machines.
 
