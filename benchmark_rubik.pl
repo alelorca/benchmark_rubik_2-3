@@ -53,7 +53,7 @@ if (defined $max_instances){
 # machine with all its CPUs in use. In GB6 and GB7 (Geekbench 6 and 7) it is the
 # single-core one, and in GB6M and GB7M the multi-core one. Their scores are not
 # comparable, so they are different scales
-my %scale_uses_all_cpus = (HS23 => 1, GB6 => 0, GB7 => 0, GB6M => 1, GB7M => 1);
+my %scale_uses_all_cpus = (HS23 => 1, GB6 => 0, GB7 => 0, GB6M => 0, GB7M => 0);
 my ($calibrate_scale, $calibrate_score);
 if (defined $calibrate){
 	($calibrate_scale, $calibrate_score) = $calibrate =~ /^(\w+):(\d+(?:\.\d+)?)$/;
@@ -79,7 +79,9 @@ if ( ! -e $executable and -e $directory . 'Makefile' ){
 Print_error("The binary $executable does not exist") if ! -e $executable;
 
 my $calibration_file = $directory . 'calibration.csv';
-my $calibration_header = 'Scale,Score,N_threads,Elapsed,Coefficient,CPU,Date';
+my $calibration_header = 'Scale,Score,N_threads,Elapsed,Coefficient,CPU,Cores,Date';
+# Elapsed time of the run with one instance, for the scales of Geekbench
+my $elapsed_single;
 my %alternative_coefficients = $alternative ? Get_alternative_coefficients() : ();
 # The measurement of time is written to the descriptor 3, which is what we
 # read. The output of the engine goes to stderr, or nowhere if quiet
@@ -186,6 +188,7 @@ sub Build_threaded_result {
         # Cuadrature sum of syst + stat. errors
 	my $average_err = Truncate(sqrt($average_stddev * $average_stddev + max(@err_array)*max(@err_array)));
 	my $cpu_percentage = Truncate(average(@cpu_array));
+	$elapsed_single = $e_avg if $n_thr == 1;
 	my $line = "$hostname,$n_thr,$total,$total_err,$average,$average_err,$cpu_percentage";
 	$line .= ',' . Build_alternative($_, $n_thr, $e_avg, $e_stddev) foreach sort keys %alternative_coefficients;
 	print "$line\n";
@@ -254,7 +257,8 @@ sub Run_instances {
 ########################################################################
 sub Calibrate {
 	my $run = $scale_uses_all_cpus{$calibrate_scale} ? Get_processors() : 1;
-	Print_error("$calibrate_scale needs a machine with several CPUs") if $calibrate_scale =~ /M$/ and $run < 2;
+	my $cores = Get_cores();
+	Print_error("$calibrate_scale needs a machine with several cores") if $calibrate_scale =~ /M$/ and $cores < 2;
 	my $elapsed = average(map { $_->{ELAPSED} } Run_instances($run));
 	my $coefficient = Truncate($calibrate_score / $run * $elapsed);
 	my ($cpu) = `/bin/grep -m1 '^model name' /proc/cpuinfo` =~ /:\s*(.*)$/m;
@@ -265,7 +269,7 @@ sub Calibrate {
 	my $is_new = ! -s $calibration_file;
 	open(my $file, '>>', $calibration_file) or Print_error("The file $calibration_file can not be written: $!");
 	print $file "$calibration_header\n" if $is_new;
-	my $line = join(',', $calibrate_scale, $calibrate_score, $run, Truncate($elapsed), $coefficient, $cpu, $date);
+	my $line = join(',', $calibrate_scale, $calibrate_score, $run, Truncate($elapsed), $coefficient, $cpu, $cores, $date);
 	print $file "$line\n";
 	close($file) or Print_error("The file $calibration_file can not be written: $!");
 	print "$calibration_header\n" unless $noheader;
@@ -273,85 +277,141 @@ sub Calibrate {
 }
 ########################################################################
 #                                                                      #
+#   Sub Get_cores                                                      #
+#   Returns the number of physical cores, without hyper-threading      #
+#                                                                      #
+########################################################################
+sub Get_cores {
+	my ($package, %cores) = (0);
+	open(my $file, '<', '/proc/cpuinfo') or return Get_processors();
+	while (my $line = <$file>){
+		$package = $1 if $line =~ /^physical id\s*:\s*(\d+)/;
+		$cores{"$package $1"} = 1 if $line =~ /^core id\s*:\s*(\d+)/;
+	}
+	close($file);
+	# Some virtual machines and architectures do not tell the cores
+	return scalar(keys %cores) || Get_processors();
+}
+########################################################################
+#                                                                      #
 #   Sub Get_alternative_coefficients                                   #
-#   Reads the calibration file. Every CPU model counts once, and the   #
-#   error is the standard deviation between models                     #
+#   Reads the calibration file and prepares each scale                 #
 #                                                                      #
 ########################################################################
 sub Get_alternative_coefficients {
 	open(my $file, '<', $calibration_file) or Print_error("--alternative needs the file $calibration_file, made by --calibrate");
-	my %measured;
+	my (%measured, %cores);
 	while (my $line = <$file>){
 		chomp($line);
 		next if $line eq $calibration_header or $line =~ /^\s*$/;
-		my ($scale, $score, $run, $elapsed, $coefficient, $cpu) = split(/,/, $line);
-		if (! defined $cpu or ! exists $scale_uses_all_cpus{$scale} or $coefficient !~ /^\d+(\.\d+)?$/){
+		my ($scale, $score, $run, $elapsed, $coefficient, $cpu, $n_cores) = split(/,/, $line);
+		if (! defined $n_cores or $n_cores !~ /^[1-9]\d*$/ or ! exists $scale_uses_all_cpus{$scale} or $coefficient !~ /^\d+(\.\d+)?$/ or $coefficient == 0){
 			Print_error("Wrong line $. in $calibration_file");
 		}
-		if ($scale =~ /M$/ and $run !~ /^([2-9]|[1-9]\d+)$/){
-			Print_error("Wrong line $. in $calibration_file, a multi-core score needs several CPUs");
-		}
-		push(@{$measured{$scale}{$cpu}}, [$coefficient, $run]);
+		Print_error("Wrong line $. in $calibration_file, a multi-core score needs several cores") if $scale =~ /M$/ and $n_cores < 2;
+		push(@{$measured{$scale}{$cpu}}, $coefficient);
+		$cores{$cpu} = $n_cores;
 	}
 	close($file);
 	Print_error("There are no calibrations in $calibration_file") unless %measured;
+	# Every CPU model counts once
+	foreach my $models (values %measured){
+		$_ = average(@$_) foreach values %$models;
+	}
 	my %coefficients;
 	foreach my $scale (grep { ! /M$/ } keys %measured){
-		my %single = map { $_ => average(map { $_->[0] } @{$measured{$scale}{$_}}) } keys %{$measured{$scale}};
-		$coefficients{$scale} = [Average_models(values %single), 0, 0];
-	}
-	# The multi-core score is lower than the sum of the single-core ones. The
-	# coefficient for n CPUs is C*(1 + slope*ln(n)), where C is the single-core
-	# one and the slope makes it match the multi-core score of the same CPU
-	foreach my $multi_scale (grep { /M$/ } keys %measured){
-		(my $scale = $multi_scale) =~ s/M$//;
-		my @slopes;
-		foreach my $cpu (keys %{$measured{$multi_scale}}){
-			if (! exists $measured{$scale}{$cpu}){
-				Print_error("The calibration $multi_scale needs also $scale for the same CPU: $cpu");
-			}
-			my $single = average(map { $_->[0] } @{$measured{$scale}{$cpu}});
-			push(@slopes, average(map { ($_->[0]/$single - 1)/log($_->[1]) } @{$measured{$multi_scale}{$cpu}}));
+		if ($scale_uses_all_cpus{$scale}){
+			my @models = values %{$measured{$scale}};
+			my $average = average(@models);
+			$coefficients{$scale} = {COEFFICIENT => $average, ERROR => Deviation($average, 1, @models)/$average};
 		}
-		my ($slope, $slope_error) = Average_models(@slopes);
-		# With only one model its error is already in the one of C
-		@{$coefficients{$scale}}[2,3] = ($slope, @slopes > 1 ? $slope_error : 0);
+		else {
+			$coefficients{$scale} = Fit_cores($measured{$scale}, $measured{$scale . 'M'}, \%cores);
+		}
+	}
+	foreach my $scale (grep { /M$/ } keys %measured){
+		(my $single = $scale) =~ s/M$//;
+		foreach my $cpu (keys %{$measured{$scale}}){
+			Print_error("The calibration $scale needs also $single for the same CPU: $cpu") unless exists $measured{$single}{$cpu};
+		}
 	}
 	return %coefficients;
 }
 ########################################################################
 #                                                                      #
-#   Sub Average_models                                                 #
-#   argument: one value for each CPU model                             #
-#   Returns the average and its error                                  #
+#   Sub Fit_cores                                                      #
+#   One curve for all the CPUs, where P are the physical cores      #
+#   and t the time of one instance:                                    #
+#     single-core score = A * P^Q / t                                  #
+#     score of n cores  = single-core score * n^S                      #
+#   P^Q corrects the differences between desktops and servers. Q is 0  #
+#   with less than 3 models                                            #
 #                                                                      #
 ########################################################################
-sub Average_models {
-	my @models = @_;
-	my $average = average(@models);
-	my $n = scalar @models;
-	# The differences between models are unknown with only one. Then the
-	# relative error is the one of the HS06 coefficient, as a minimum
+sub Fit_cores {
+	my ($single, $multi, $cores) = @_;
+	my @cpus = sort keys %$single;
+	my @x = map { log($cores->{$_}) } @cpus;
+	my @y = map { log($single->{$_}) } @cpus;
+	my ($x_avg, $y_avg) = (average(@x), average(@y));
+	my ($sxx, $sxy, $slope) = (0, 0, 0);
+	foreach my $i (0 .. $#cpus){
+		$sxx += ($x[$i] - $x_avg)**2;
+		$sxy += ($x[$i] - $x_avg)*($y[$i] - $y_avg);
+	}
+	my $with_slope = @cpus > 2 && $sxx > 0;
+	$slope = $sxy/$sxx if $with_slope;
+	my $constant = $y_avg - $slope*$x_avg;
+	my @residuals = map { $y[$_] - $constant - $slope*$x[$_] } 0 .. $#cpus;
+	my %fit = (CONSTANT => $constant, SLOPE => $slope, ERROR => Deviation(0, $with_slope ? 2 : 1, @residuals), EXPONENT => 1, EXPONENT_ERROR => 0);
+	# The time is the same in both scores, so it disappears
+	my @exponents = map { log($multi->{$_}/$single->{$_})/log($cores->{$_}) } grep { exists $single->{$_} } keys %{$multi || {}};
+	if (@exponents){
+		$fit{EXPONENT} = average(@exponents);
+		$fit{EXPONENT_ERROR} = @exponents > 1 ? Deviation($fit{EXPONENT}, 1, @exponents) : 0;
+	}
+	return \%fit;
+}
+########################################################################
+#                                                                      #
+#   Sub Deviation                                                      #
+#   arguments: average, number of fitted parameters and values         #
+#   Returns the standard deviation. It is unknown without more values  #
+#   than parameters. Then it is the relative error of the HS06         #
+#   coefficient, as a minimum                                          #
+#                                                                      #
+########################################################################
+sub Deviation {
+	my ($average, $parameters, @values) = @_;
 	my ($coef, $coef_error) = @{Get_coefficients()};
-	my $error = $n > 1 ? std_dev($average, @models) * sqrt($n/($n-1)) : $average * $coef_error / $coef;
-	return ($average, $error);
+	return ($average || 1) * $coef_error / $coef unless @values > $parameters;
+	my $sum = 0;
+	$sum += ($_ - $average)**2 foreach @values;
+	return sqrt($sum/(@values - $parameters));
 }
 ########################################################################
 #                                                                      #
 #   Sub Build_alternative                                              #
-#   Total of all the instances and its error in an alternative scale,  #
-#   separated by a comma                                               #
+#   Result of the run and its error in an alternative scale, separated #
+#   by a comma                                                         #
 #                                                                      #
 ########################################################################
 sub Build_alternative {
 	my ($scale, $n, $e, $e_stddev) = @_;
-	my ($coefficient, $coefficient_error, $slope, $slope_error) = @{$alternative_coefficients{$scale}};
-	# More instances than CPUs do not use more cores
-	my $log_cpus = log(min($n, Get_processors()));
-	my $factor = 1 + $slope * $log_cpus;
-	Print_error("The calibration of $scale is not valid for $n instances") if $factor <= 0;
-	my $value = $n * $coefficient * $factor / $e;
-	my $relative_error = sqrt(($coefficient_error/$coefficient)**2 + ($slope_error*$log_cpus/$factor)**2 + ($e_stddev/$e)**2);
+	my $fit = $alternative_coefficients{$scale};
+	my ($value, $relative_error);
+	if ($scale_uses_all_cpus{$scale}){
+		$value = $n * $fit->{COEFFICIENT} / $e;
+		$relative_error = sqrt($fit->{ERROR}**2 + ($e_stddev/$e)**2);
+	}
+	else {
+		# The limit is the number of physical cores. Hyper-threading and
+		# more instances than CPUs do not add anything
+		my $cores = Get_cores();
+		my $used = min($n, $cores);
+		$value = exp($fit->{CONSTANT} + $fit->{SLOPE}*log($cores)) / $elapsed_single * $used**$fit->{EXPONENT};
+		$relative_error = sqrt($fit->{ERROR}**2 + ($fit->{EXPONENT_ERROR}*log($used))**2);
+	}
 	return Truncate($value) . ',' . Truncate($value * $relative_error);
 }
 ########################################################################

@@ -90,6 +90,8 @@ near(){ awk -v a="$1" -v b="$2" 'BEGIN {print (a > 0.75*b && a < 1.25*b) ? "yes"
 field(){ awk -F, -v row="$1" -v name="$2" 'NR==1 {for (i=1; i<=NF; i++) if ($i == name) c=i; if (!c) print "missing"} NR==row+1 {print $c}' "$TMP/out"; }
 engine 'sleep 0.5'
 cpus=$(grep -c ^processor /proc/cpuinfo)
+cores=$(awk -F: '/^physical id/ {p=$2} /^core id/ && !((p,$2) in c) {c[p,$2]; n++} END {print n+0}' /proc/cpuinfo)
+[ "$cores" -gt 0 ] || cores=$cpus
 run $BIN --alternative
 check "alternative without calibration" "$rc $rows" = "1 0"
 for wrong in HS23 HS23: HS23:0 HS23:abc XX:10 GB6:-5; do
@@ -110,14 +112,14 @@ check "HS23 of one instance" "$(near "$(field 1 HS23)" $((800/cpus)))" = yes
 # 9/729 of 1000
 check "error with one model" "$(near "$(field 1 Err_GB6)" 12)" = yes
 run $BIN --alternative --multi
-check "GB6 of several instances is the total" "$rc $(near "$(field 2 GB6)" $((1000*$(field 2 N_threads))))" = "0 yes"
+check "GB6 of several instances without GB6M" "$rc $(near "$(field 2 GB6)" $((1000*$(field 2 N_threads))))" = "0 yes"
 check "error of GB6 of several instances" "$(awk -v e="$(field 2 Err_GB6)" 'BEGIN {print (e > 0) ? "yes" : "no"}')" = yes
 run $BIN --calibrate=GB7:500
 check "calibrate GB7 with one instance" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 1 4"
 run $BIN --alternative
 check "GB6 and GB7 are separate" "$(near "$(field 1 GB6)" 1000) $(near "$(field 1 GB7)" 500)" = "yes yes"
 run $BIN --calibrate=GB7M:1500
-check "calibrate GB7M with all the CPUs" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 $cpus 5"
+check "calibrate GB7M with one instance" "$rc $(field 1 N_threads) $(wc -l < calibration.csv)" = "0 1 5"
 run $BIN --alternative --multi
 row=$(awk -F, -v n="$cpus" 'NR>1 && $2==n {print NR-1}' "$TMP/out")
 check "GB7 matches both scores" "$rc $(near "$(field 1 GB7)" 500) $(near "$(field "$row" GB7)" 1500)" = "0 yes yes"
@@ -128,19 +130,23 @@ run $BIN --alternative
 # Two models with coefficients 1 and 1.5: average 1.25, deviation 0.354
 check "error between models" "$(near "$(field 1 GB6)" 1250) $(near "$(field 1 Err_GB6)" 354)" = "yes yes"
 cp calibration.csv saved.csv
-# Coefficients 7290 for 1 and 5832 for all the CPUs, so GB7 is 10 and 8 times
-# the HS06, and follows the logarithm for 2. This does not depend on the time
-ratio(){ awk -v a="$(field "$1" GB7)" -v b="$(field "$1" Total_HS06)" -v n="$2" -v cpus="$cpus" \
-  'BEGIN {r = 10*(1 - 0.2*log(n)/log(cpus)); print (a/b > 0.995*r && a/b < 1.005*r) ? "yes" : "no"}'; }
+# Three models in the curve 7290*P^-0.2 for one instance and n^0.7 for several.
+# The ratios to the HS06 of one instance do not depend on the time
 header=$(head -1 saved.csv)
-printf '%s\n' "$header" "GB7,1,1,1,7290,A,x" "GB7M,1,$cpus,1,5832,A,x" > calibration.csv
+echo "$header" > calibration.csv
+for p in 4 8 32; do
+  awk -v p=$p 'BEGIN {c = 7290*p^-0.2; printf "GB7,1,1,1,%.6f,M%d,%d,x\nGB7M,1,1,1,%.6f,M%d,%d,x\n", c, p, p, c*p^0.7, p, p}' >> calibration.csv
+done
+curve(){ awk -v a="$(field "$1" GB7)" -v b="$(field 1 Total_HS06)" -v n="$(field "$1" N_threads)" -v p="$cores" \
+  'BEGIN {if (n > p) n = p; r = 10*p^-0.2*n^0.7; print (a/b > 0.995*r && a/b < 1.005*r) ? "yes" : "no"}'; }
 run $BIN --alternative --multi
 last=$(($(wc -l < "$TMP/out") - 1))
-check "GB7 ratio for 1" "$rc $(ratio 1 1)" = "0 yes"
-check "GB7 ratio for 2" "$(field 2 N_threads) $(ratio 2 2)" = "2 yes"
-check "GB7 ratio for all the CPUs" "$(ratio "$row" "$cpus")" = yes
-check "GB7 ratio for more than the CPUs" "$(ratio "$last" "$cpus")" = yes
-printf '%s\n' "$header" "GB7,1,1,1,7290,A,x" "GB7M,1,$cpus,1,5832,B,x" > calibration.csv
+check "curve for one instance" "$rc $(curve 1)" = "0 yes"
+check "curve for two instances" "$(field 2 N_threads) $(curve 2)" = "2 yes"
+check "curve for all the CPUs" "$(curve "$row")" = yes
+check "limit at the physical cores" "$(curve "$last") $([ "$(field "$last" GB7)" = "$(field "$row" GB7)" ] && echo same)" = "yes same"
+check "no error for an exact curve" "$(awk -v e="$(field "$last" Err_GB7)" -v v="$(field "$last" GB7)" 'BEGIN {print (e < 0.001*v) ? "yes" : "no"}')" = yes
+printf '%s\n' "$header" "GB7,1,1,1,7290,A,4,x" "GB7M,1,1,1,29160,B,4,x" > calibration.csv
 run $BIN --alternative
 check "GB7M without GB7 of the same CPU" "$rc $rows" = "1 0"
 mv saved.csv calibration.csv

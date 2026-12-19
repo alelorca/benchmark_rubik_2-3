@@ -169,8 +169,8 @@ The results can also be given in other current scales, once they are calibrated 
 | HS23  | HEPScore23 [3] | Complete machine, from your own run or the table in [4] | One per logical CPU |
 | GB6   | Geekbench 6 [5] | Single-core | 1 |
 | GB7   | Geekbench 7 [5] | Single-core | 1 |
-| GB6M  | Geekbench 6 [5] | Multi-core | One per logical CPU |
-| GB7M  | Geekbench 7 [5] | Multi-core | One per logical CPU |
+| GB6M  | Geekbench 6 [5] | Multi-core | 1 |
+| GB7M  | Geekbench 7 [5] | Multi-core | 1 |
 
 The scores of Geekbench 6 and 7 are not comparable with each other, so use the scale of the version you ran.
 
@@ -183,39 +183,39 @@ Do it in a machine without any other load:
 ./benchmark_rubik.pl --quiet --calibrate=HS23:512.5
 ```
 Each run adds a line to `calibration.csv`, with the coefficient (score per instance multiplied by the elapsed seconds)
-and the CPU model. With a score from the table, check that your machine has the same CPU, number of sockets and
+the CPU model and its physical cores. With a score from the table, check that your machine has the same CPU, number of sockets and
 hyper-threading setting. Lines from several machines can be joined in the same file, with only one header.
 
 Then `--alternative` adds two columns for each calibrated scale, for example `GB7,Err_GB7`:
 ```bash
 ./benchmark_rubik.pl --quiet --alternative
 ```
- - The coefficient is the average of the CPU models, where each model counts once.
- - The error includes the standard deviation between models. With only one model that is unknown, so the relative
-   error of the HS06 coefficient (1.2%) is used. Take it as a minimum, the real one can be much larger.
- - The values are the total of all the instances, like `Total_HS06`.
- - HS23 is calibrated with all the CPUs in use, so it is most reliable for one instance per logical CPU.
- - With only GB6 or GB7 calibrated, the value for several instances is the sum of equivalent single-core scores. This is
-   higher than the multi-core score of Geekbench, because there the cores can cooperate in the same task.
- - With also GB6M or GB7M, the same column follows the multi-core score. The coefficient for `n` instances is
+ - HS23 is the total of all the instances, like `Total_HS06`. The coefficient is the average of the CPU models. It is
+   calibrated with all the CPUs in use, so it is only reliable for one instance per logical CPU.
+ - GB7 (and GB6 in the same way) is a single curve for all the machines. With `P` physical cores and `t` seconds for one
+   instance, the estimated score for `n` instances is
 
-   `C(n) = C(1) * (1 + s * ln(n))`
+   `GB7(n) = A * P^Q / t * min(n, P)^S`
 
-   where `s` makes it match both scores, the single-core one with 1 instance and the multi-core one with all the CPUs.
-   Above the number of CPUs `n` does not grow any more. With several CPU models `s` is the average.
+   The limit is the number of physical cores: hyper-threading and more instances than CPUs do not increase it. `S` comes
+   from the multi-core scores and `Q` corrects the differences between desktops and servers, if there are 3 CPU models
+   or more. Only the time of one instance is used, so this column does not show how the real runs of `--multi` scale.
+   For that use `Total_HS06`.
+ - The error is the standard deviation of the CPU models around the average or the curve. Without enough models it is
+   unknown, so the relative error of the HS06 coefficient (1.2%) is used. Take it as a minimum.
 
 The file `calibration.csv` of the repository already has these calibrations, so `--alternative` works without any other.
-Your own ones are added to them.
+Your own ones are added to them. The values for GB7 are `A = 63102`, `Q = -0.184` and `S = 0.743`:
 
-| CPU | Cores / logical CPUs | GB7 | GB7M | `s` | HS23 |
-|-----|----------------------|-----|------|-----|------|
-| Intel i5-8500 | 6 / 6 | 1417 | 5811 | -0.077 | |
-| Intel i7-11700 | 8 / 16 | 2062 | 9067 | -0.132 | |
-| 2 x Intel Xeon Gold 6248R | 48 / 96 | 1192 [6] | 20170 [6] | -0.140 | 1162.3 [4] |
+| CPU | Cores / logical CPUs | Single-core | Curve | Multi-core | Curve | HS23 |
+|-----|----------------------|-------------|-------|------------|-------|------|
+| Intel i5-8500 | 6 / 6 | 1417 | 1581 | 5811 | 5992 | |
+| Intel i7-11700 | 8 / 16 | 2062 | 1810 | 9067 | 8495 | |
+| 2 x Intel Xeon Gold 6248R | 48 / 96 | 1192 [6] | 1197 | 20170 [6] | 21285 | 1162.3 [4] |
 
-The scores of the Xeon were published for other servers with the same CPUs, the ones of Geekbench with Windows. The error
-of GB7 is about 23% for one instance, 27% for 16 and 40% for 96, because the CPUs are quite different. The shape of the
-curve between 1 instance and all the CPUs is an assumption.
+The error of GB7 is about 17% for one instance and 23% for 48 cores. Three CPUs are very few for a curve with three
+parameters, so other CPUs can differ more. The scores of the Xeon were published for other servers with the same CPUs,
+the ones of Geekbench with Windows.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
