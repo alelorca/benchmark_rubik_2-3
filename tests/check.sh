@@ -46,6 +46,15 @@ engine 'kill -9 $$'
 run $BIN
 check "engine killed" "$rc $rows $(grep -c 'signal 9' "$TMP/err")" = "1 0 1"
 
+# Neither the package time nor the module Sys::Hostname are needed
+mkdir -p "$TMP/without/Sys"
+printf '#!/bin/sh\nexit 127\n' > "$TMP/without/time"; chmod +x "$TMP/without/time"
+echo 'die "not installed";' > "$TMP/without/Sys/Hostname.pm"
+engine 'sleep 0.5'
+run env PATH="$TMP/without:$PATH" PERL5LIB="$TMP/without" $BIN
+check "without time and Sys::Hostname" "$rc $(awk -F, 'NR==2 {print $1}' "$TMP/out")" = "0 $(uname -n)"
+check "elapsed time" "$(awk -F, 'NR==2 {print ($3 > 1100 && $3 < 1500) ? "yes" : "no"}' "$TMP/out")" = yes
+
 # The first instance works, and one of the next round is killed
 engine 'sleep 0.2; mkdir first 2>/dev/null && exit 0; mkdir second 2>/dev/null && kill -9 $$; exit 0'
 run $BIN --multi

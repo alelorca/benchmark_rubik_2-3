@@ -25,7 +25,6 @@
 use strict;
 use warnings;
 use Getopt::Long;
-use Sys::Hostname;
 use threads;
 use List::Util qw( min max );
 
@@ -65,7 +64,8 @@ if (defined $calibrate){
 }
 
 # Preparing the execution
-my $hostname = hostname();
+my $hostname = `uname -n`;
+chomp($hostname);
 Print_debug("Preparing the execution of the benchmark rubik in host $hostname, may take few minutes...");
 # The engine is next to this script, wherever it is called from
 my $directory = $0 =~ m{^(.*)/}s ? "$1/" : './';
@@ -360,8 +360,11 @@ sub Build_alternative {
 #                                                                      #
 ########################################################################
 sub Run_rubik{
-	my $format = '%e;%U;%S;%P';
-	my $command_string = qq(/usr/bin/env time --output=/dev/fd/3 --format="$format" ) . Quote($executable);
+	# The timer is the one of bash, to not depend on the package time. With
+	# LC_ALL=C the decimal separator is always a point
+	my $format = '%2R;%2U;%2S;%P';
+	my $timer = qq(TIMEFORMAT="$format"; exec 4>&2; { time "\$@" 2>&4 3>&- 4>&-; } 2>&3);
+	my $command_string = 'LC_ALL=C /usr/bin/env bash -c ' . Quote($timer) . ' bash ' . Quote($executable);
 	if (defined $output){
 		$command_string .= ' -o ' . Quote($output);
 	}
@@ -377,12 +380,12 @@ sub Run_rubik{
 	chomp($command);
 	Print_debug($command);
 	if ($status){
-		# GNU time explains in the first line if the command failed
-		my $reason = $command =~ /^(Command .*)$/m ? $1 : 'is GNU time installed?';
+		# As in any shell, over 128 it is the number of a signal
+		my $reason = $status > 128 ? 'Command terminated by signal ' . ($status - 128) : 'Command failed';
 		return {FAILURE => "$reason (exit status $status)"};
 	}
 	# Opening the result
-	my ($e, $u, $s, $cpu_percentage) = $command =~ /^([\d.]+);([\d.]+);([\d.]+);(\d+)%$/m;
+	my ($e, $u, $s, $cpu_percentage) = $command =~ /^([\d.]+);([\d.]+);([\d.]+);(\d+)(?:\.\d+)?$/m;
 	if (! $e){
 		return {FAILURE => "unexpected measurement of time '$command'"};
 	}

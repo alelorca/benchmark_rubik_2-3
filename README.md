@@ -22,12 +22,12 @@ Under a basic  Linux installation it will require:
  * g++ and static libraries
  * git
  * some perl modules
- * time (not the bash built-in but the package)
+ * bash, its built-in `time` measures the engine
 
 #### Ubuntu/Debian
 Tested command in Ubuntu 24.04 (with sudo)
 ```bash
-sudo apt-get install make g++ git time
+sudo apt-get install make g++ git
 ```
 
 #### RHEL/CentOS/Alma/Rocky
@@ -35,7 +35,7 @@ Tested commands in Almalinux 9 (as root), including the enabling of crb (powerto
 ```bash
 dnf install dnf-plugins-core
 dnf config-manager --enable crb
-dnf install make g++ glibc-static libstdc++-static perl-Sys-Hostname perl-threads git time
+dnf install make g++ glibc-static libstdc++-static perl-threads git
 ```
 
 By default, the first run will indeed download and compile all necessary objects.
