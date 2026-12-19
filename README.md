@@ -157,6 +157,11 @@ The HS06 values use a fixed coefficient, 729 divided by the elapsed seconds, whi
 recent CPUs. It stays the same so that old and new results are comparable. Its error does not include
 the differences between CPU families, which can be much larger.
 
+It was compared in December 2026 with a server with two Intel Xeon Gold 6248R, whose HEPScore23 is 1162.3 [4]. With one
+instance per logical CPU the result was 1320.55, 14% higher. One reason is hyper-threading, which increases the total of
+this benchmark by 34% there, but usually less than 20% for HEPScore23. With one instance per physical core the
+coefficient would be about 740, if hyper-threading is worth 16% in HEPScore23 as in the Xeon Gold 6130.
+
 The results can also be given in other current scales, once they are calibrated in machines with a known score:
 
 | Scale | Benchmark | Score to use | Instances |
@@ -200,7 +205,7 @@ Then `--alternative` adds two columns for each calibrated scale, for example `GB
    Above the number of CPUs `n` does not grow any more. With several CPU models `s` is the average.
 
 The file `calibration.csv` of the repository already has the calibration of Geekbench 7 for two CPUs, an Intel i5-8500 and
-an Intel i7-11700, so `--alternative` works without any other. Your own calibrations are added to them. The error is
+an Intel i7-11700, and the one of HEPScore23 for the Intel Xeon Gold 6248R, so `--alternative` works without any other. Your own calibrations are added to them. The error of GB7 is
 about 13% for one instance and 20% for 16, because the coefficients of both CPUs are quite different.
 
 As an example, an Intel i5-8500 (6 cores) with scores 1417 and 5811 in Geekbench 7 has `s = -0.077`. The shape
