@@ -205,17 +205,19 @@ Then `--alternative` adds two columns for each calibrated scale, for example `GB
    unknown, so the relative error of the HS06 coefficient (1.2%) is used. Take it as a minimum.
 
 The file `calibration.csv` of the repository already has these calibrations, so `--alternative` works without any other.
-Your own ones are added to them. The values for GB7 are `A = 63102`, `Q = -0.184` and `S = 0.743`:
+Your own ones are added to them. The values for GB7 are `A = 62743`, `Q = -0.173` and `S = 0.742`:
 
 | CPU | Cores / logical CPUs | Single-core | Curve | Multi-core | Curve | HS23 |
 |-----|----------------------|-------------|-------|------------|-------|------|
-| Intel i5-8500 | 6 / 6 | 1417 | 1581 | 5811 | 5992 | |
-| Intel i7-11700 | 8 / 16 | 2062 | 1810 | 9067 | 8495 | |
-| 2 x Intel Xeon Gold 6248R | 48 / 96 | 1192 [6] | 1197 | 20170 [6] | 21285 | 1162.3 [4] |
+| Intel i5-8500 | 6 / 6 | 1417 | 1602 | 5811 | 6059 | |
+| Intel i7-11700 | 8 / 16 | 2062 | 1840 | 9067 | 8614 | |
+| 2 x Intel Xeon Gold 5215 | 20 / 40 | 1180 | 1106 | 10800 | 10228 | |
+| 2 x Intel Xeon Gold 6248R | 48 / 96 | 1192 [6] | 1240 | 20170 [6] | 21952 | 1162.3 [4] |
 
-The error of GB7 is about 17% for one instance and 23% for 48 cores. Three CPUs are very few for a curve with three
-parameters, so other CPUs can differ more. The scores of the Xeon were published for other servers with the same CPUs,
-the ones of Geekbench with Windows.
+The error of GB7 is about 13% for one instance and 18% for 48 cores. The Gold 5215 was predicted with the other three
+CPUs before knowing its scores, and the prediction was 8 to 9% too low. All of them are Intel, so other CPUs can differ more. The
+scores of both Xeon are from published results of other servers with the same CPUs, approximate for the Gold 5215 and
+with Windows for the Gold 6248R.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
