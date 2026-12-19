@@ -26,32 +26,43 @@ use strict;
 use warnings;
 use Getopt::Long;
 use Sys::Hostname;
+use threads;
+use List::Util qw( min max );
+
+# Show every result as soon as it is ready
+$| = 1;
 
 # Version
-my $code_version = '1.3';
+my $code_version = '1.4';
 my ($help, $version, $license, $debug, $quiet, $single, $multi, $noheader, $output);
 
 # The getoptions parses the cli
-GetOptions('help' => \$help, 'version' => \$version, 'license' => \$license, 'debug' => \$debug, 'quiet' => \$quiet, 'single' => \$single, 'multi' => \$multi, 'noheader' => \$noheader, 'output=s' => \$output);
+GetOptions('help' => \$help, 'version' => \$version, 'license' => \$license, 'debug' => \$debug, 'quiet' => \$quiet, 'single' => \$single, 'multi' => \$multi, 'noheader' => \$noheader, 'output=s' => \$output) or Print_usage(1);
+Print_error("Unexpected argument '$ARGV[0]'") if @ARGV;
 
 Print_usage(0) if $help;
 Print_version() if $version;
 Print_license() if $license;
+Print_error('--output can not be used with --multi, all the instances would write to the same file') if defined $output and $multi;
 
 
 # Preparing the execution
 my $hostname = hostname();
 Print_debug("Preparing the execution of the benchmark rubik in host $hostname, may take few minutes...");
-my $executable = 'rubik_2^3/rubik_2^3';
-if ( ! -e $executable and -e 'Makefile' ){
+# The engine is next to this script, wherever it is called from
+my $directory = $0 =~ m{^(.*)/}s ? "$1/" : './';
+my $executable = $directory . 'rubik_2^3/rubik_2^3';
+if ( ! -e $executable and -e $directory . 'Makefile' ){
 	Print_debug("The binary $executable does not exist yet, running make");
-	system('make', '-s') == 0 or die "The binary $executable could not be made";
+	# The messages are only shown if it fails, to keep them out of the log
+	my $messages = `make -s -C @{[Quote($directory)]} 2>&1`;
+	Print_error("The binary $executable could not be made:\n$messages") if $?;
 }
+Print_error("The binary $executable does not exist") if ! -e $executable;
 
-
-# Running the command exchanging stderr and stdout
-my $outputfile = defined $output ? $output : '/dev/null';
-my $exchange = defined $quiet ? "2>&1 1>$outputfile" : '3>&1 1>&2 2>&3 3>&-';
+# The measurement of time is written to the descriptor 3, which is what we
+# read. The output of the engine goes to stderr, or nowhere if quiet
+my $redirection = defined $quiet ? '3>&1 1>/dev/null' : '3>&1 1>&2';
 
 
 Threaded_runs();
@@ -126,27 +137,22 @@ sub  Print_threaded_result_header{
 #                                                                      #
 ########################################################################
 sub Build_threaded_result {
-	use List::Util qw( min max );
 	my $n_thr = scalar @_;
 	# Simple way, make an average of HEPSPECS
 	my @avg_array;
 	my @err_array;
 	my @e_array;
-        my $u_sum = 0;
-        my $s_sum = 0;
 	my @cpu_array;
 	foreach (@_){
 	  	push(@avg_array, $_->{HEPSPEC_core});
 		push(@err_array, $_->{HEPSPEC_core_error});
 		push(@e_array, $_->{ELAPSED});
-                $u_sum += $_->{USER};
-                $s_sum += $_->{SYSTEM};
 		push(@cpu_array, $_->{CPU});
 	}
 	my $e_avg = average(@e_array);
 	my $e_stddev = std_dev($e_avg, @e_array);
 	Print_debug("Avg(elapsed)=$e_avg, Std_dev(elapsed)=$e_stddev");
-	my ($total, $total_err) = Get_HEPSPEC06($n_thr, $e_avg, $e_stddev, $u_sum, $s_sum);
+	my ($total, $total_err) = Get_HEPSPEC06($n_thr, $e_avg, $e_stddev);
 	my $average = Truncate(average(@avg_array));
 	my $average_stddev = Truncate(std_dev($average, @avg_array));
         # Cuadrature sum of syst + stat. errors
@@ -160,17 +166,15 @@ sub Build_threaded_result {
 #                                                                      #
 ########################################################################
 sub Threaded_runs {
-	my @threaded_result_array;
 	my @runs;
 	if ( defined $multi ){
-		use threads;
 		@runs = Get_processor_runs();
         }
         elsif (defined $single) {
 		@runs = (1);
 	}
 	else {
-	# Default behaviour is to run in parallel with so many threads as procs
+	# Default behaviour is to run only one instance
 		@runs = (1);
 	}
 	unless ($noheader){
@@ -188,7 +192,13 @@ sub Threaded_runs {
 		foreach (@threads_run){
 			push(@threaded_result_run, $_->join());
 		}
-		push(@threaded_result_array, Build_threaded_result(@threaded_result_run));
+		# A failed instance would look like a very fast one, so there is
+		# no result unless all of them finished. More would also fail
+		my @failures = grep { defined } map { $_->{FAILURE} } @threaded_result_run;
+		if (@failures){
+			Print_error(scalar(@failures) . " of $run instances failed, no result for them: $failures[0]");
+		}
+		Build_threaded_result(@threaded_result_run);
 	}
 }
 ########################################################################
@@ -198,36 +208,45 @@ sub Threaded_runs {
 ########################################################################
 sub Run_rubik{
 	my $format = '%e;%U;%S;%P';
-	my $command_string = qq(/usr/bin/env time --format="$format" $executable);
+	my $command_string = qq(/usr/bin/env time --output=/dev/fd/3 --format="$format" ) . Quote($executable);
 	if (defined $output){
-		$command_string .= qq( -o $output);
+		$command_string .= ' -o ' . Quote($output);
 	}
 	else {
 		$command_string .= qq( -c);
 	}
-	$command_string .= qq( -q 15 $exchange);
+	$command_string .= qq( -q 15 $redirection);
 	Print_debug("Ready to execute: $command_string");
 #	my $randsleep = 1 + rand(1);
 	my $command = `$command_string`;
+	my $status = $? >> 8;
 	Print_debug($format);
 	chomp($command);
 	Print_debug($command);
+	if ($status){
+		# GNU time explains in the first line if the command failed
+		my $reason = $command =~ /^(Command .*)$/m ? $1 : 'is GNU time installed?';
+		return {FAILURE => "$reason (exit status $status)"};
+	}
 	# Opening the result
-	my ($e, $u, $s, $cpu_percentage) = split (/;/, $command);
-	chop($cpu_percentage);
-	my ($HEPSPEC06_core, $HEPSPEC06_core_error) = Get_HEPSPEC06(1, $e, $u, $s);
+	my ($e, $u, $s, $cpu_percentage) = $command =~ /^([\d.]+);([\d.]+);([\d.]+);(\d+)%$/m;
+	if (! $e){
+		return {FAILURE => "unexpected measurement of time '$command'"};
+	}
+	my ($HEPSPEC06_core, $HEPSPEC06_core_error) = Get_HEPSPEC06(1, $e, 0);
 	# The output
 	my %result = (HOSTNAME => $hostname, HEPSPEC_core => $HEPSPEC06_core, HEPSPEC_core_error => $HEPSPEC06_core_error, USER=> $u, ELAPSED => $e, SYSTEM=>$s, CPU => $cpu_percentage);
 	return \%result;
 }
 ########################################################################
 #                                                                      #
-#   Sub Get_coefficient                                                #
+#   Sub Get_HEPSPEC06                                                  #
+#   arguments: number of instances, average and standard deviation of  #
+#   their elapsed times                                                #
 #                                                                      #
 ########################################################################
 sub Get_HEPSPEC06{
-	my ($n, $e, $e_stddev, $u, $s) = @_;
-#	print "$n, $e, $u, $s\n";
+	my ($n, $e, $e_stddev) = @_;
 	my $coef = Get_coefficients();
         my $coef_value = $coef->[0];
         my $coef_error = $coef->[1];
@@ -235,7 +254,7 @@ sub Get_HEPSPEC06{
         my $HEPSPEC06_error_sist = $n * $coef_error / $e;
 	my $HEPSPEC06_error_stat = $n * $coef_value / ($e*$e) * $e_stddev;
 	my $HEPSPEC06_error = sqrt($HEPSPEC06_error_sist*$HEPSPEC06_error_sist + $HEPSPEC06_error_stat*$HEPSPEC06_error_stat);
-	return (Truncate($HEPSPEC06), Truncate($HEPSPEC06_error_sist));
+	return (Truncate($HEPSPEC06), Truncate($HEPSPEC06_error));
 }
 ########################################################################
 #                                                                      #
@@ -250,7 +269,7 @@ sub Get_coefficients{
 }
 ########################################################################
 #                                                                      #
-#   Sub Print_usage                                                    #
+#   Sub Print_version                                                  #
 #                                                                      #
 ########################################################################
 sub Print_version{
@@ -285,14 +304,15 @@ permissions and limitations under the License.');
 ########################################################################
 sub Print_usage{
         my $exit_status = shift;
-	Print_output('Usage: benchmark_rubik.pl [OPTIONS]');
 	if (! $exit_status){
+		Print_output('Usage: benchmark_rubik.pl [OPTIONS]');
 		Print_output('
  OPTIONS:
       --single            Run only one instance (default)
       --multi             Run it multiple times in multithreaded mode for scalability
       --noheader          Do not print header line
       --output=FILE       Generate result file for Rubik_2^3 configuration universe
+                          (writing it takes time, so the result is lower)
       --debug             Debugging information
       --quiet             Do not print Rubik_2^3 output
  HELP and ABOUT:
@@ -301,7 +321,7 @@ sub Print_usage{
   -h, --help              Print this help.');
 	}
 	else {
-		Print_output('type subcommand -h for help');
+		print STDERR "Type benchmark_rubik.pl -h for help\n";
 	}
 	exit $exit_status;
 }
@@ -313,6 +333,27 @@ sub Print_usage{
 sub Print_output{
 	my $output_message = shift;
 	print STDOUT "$output_message\n";
+}
+########################################################################
+#                                                                      #
+#   Sub Print_error                                                    #
+#                                                                      #
+########################################################################
+sub Print_error{
+	my $error_message = shift;
+	print STDERR "Error: $error_message\n";
+	exit 1;
+}
+########################################################################
+#                                                                      #
+#   Sub Quote                                                          #
+#   Protects an argument from the shell                                #
+#                                                                      #
+########################################################################
+sub Quote{
+	my $argument = shift;
+	$argument =~ s/'/'\\''/g;
+	return "'$argument'";
 }
 ########################################################################
 #                                                                      #

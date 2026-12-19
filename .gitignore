@@ -1,0 +1,7 @@
+# Engine, downloaded and compiled by make
+/rubik_2^3/
+
+# Results and packages
+*.csv
+*.log
+*.tgz

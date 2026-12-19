@@ -18,19 +18,22 @@
 URL=https://github.com/alelorca/rubik_2-3.git
 TARGETDIR:=rubik_2^3
 TARGET:=rubik_2^3/rubik_2^3
-VERSION:=1.3
+VERSION:=1.4
+# Version of the engine. The results are only comparable if its speed is the same
+ENGINE_VERSION:=v1.0.1
 # For real equivalence to HEPSPEC06 (if used without static, multiply the obtained value by 1.037 and the error by 1.6)
 CXXFLAGS=-O2 -fPIC -pthread --static
 CXX=g++
 OBJECTS:=run_rubik.o rubik.o
-PACKAGE:=Makefile README benchmark_rubik.pl
+PACKAGE:=Makefile README.md LICENSE benchmark_rubik.pl tests/check.sh
 
-.PHONY: all clean
+.PHONY: all check tgz clean
 
 all: $(TARGETDIR) $(TARGET)
 
 $(TARGETDIR):
-	git clone $(URL) $(TARGETDIR)
+	git clone --quiet $(URL) $(TARGETDIR)
+	git -C $(TARGETDIR) checkout --quiet $(ENGINE_VERSION) || { rm -rf $(TARGETDIR); exit 1; }
 
 $(TARGET):
 	@$(MAKE) -C $(@D)
@@ -39,7 +42,11 @@ $(TARGET):
 	$(CXX) $(CXXFLAGS) -c $<
 
 tgz: $(PACKAGE)
-	cd ..; tar cpzf benchmark_rubik-$(VERSION).tgz $(addprefix benchmark_rubik-$(VERSION)/,$(PACKAGE)); cd benchmark_rubik-$(VERSION)
+	tar cpzf benchmark_rubik-$(VERSION).tgz --transform 's,^,benchmark_rubik-$(VERSION)/,' $(PACKAGE)
+
+# Quick test of the script with a false engine, a few seconds
+check:
+	sh tests/check.sh
 
 clean:
 	rm -rfv *.o $(TARGET) bin $(TARGETDIR)
