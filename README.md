@@ -204,13 +204,18 @@ Then `--alternative` adds two columns for each calibrated scale, for example `GB
    where `s` makes it match both scores, the single-core one with 1 instance and the multi-core one with all the CPUs.
    Above the number of CPUs `n` does not grow any more. With several CPU models `s` is the average.
 
-The file `calibration.csv` of the repository already has the calibration of Geekbench 7 for two CPUs, an Intel i5-8500 and
-an Intel i7-11700, and the one of HEPScore23 for the Intel Xeon Gold 6248R, so `--alternative` works without any other. Your own calibrations are added to them. The error of GB7 is
-about 13% for one instance and 20% for 16, because the coefficients of both CPUs are quite different.
+The file `calibration.csv` of the repository already has these calibrations, so `--alternative` works without any other.
+Your own ones are added to them.
 
-As an example, an Intel i5-8500 (6 cores) with scores 1417 and 5811 in Geekbench 7 has `s = -0.077`. The shape
-between both points is an assumption. GB7 has only been calibrated with CPUs of 6 and 8 cores, so do not rely on its
-values for many more instances. In a server with 48 cores they are probably too high.
+| CPU | Cores / logical CPUs | GB7 | GB7M | `s` | HS23 |
+|-----|----------------------|-----|------|-----|------|
+| Intel i5-8500 | 6 / 6 | 1417 | 5811 | -0.077 | |
+| Intel i7-11700 | 8 / 16 | 2062 | 9067 | -0.132 | |
+| 2 x Intel Xeon Gold 6248R | 48 / 96 | 1192 [6] | 20170 [6] | -0.140 | 1162.3 [4] |
+
+The scores of the Xeon were published for other servers with the same CPUs, the ones of Geekbench with Windows. The error
+of GB7 is about 23% for one instance, 27% for 16 and 40% for 96, because the CPUs are quite different. The shape of the
+curve between 1 instance and all the CPUs is an assumption.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
@@ -218,6 +223,7 @@ values for many more instances. In a server with 48 cores they are probably too 
 3. HEPScore: A new CPU benchmark for the WLCG, <https://arxiv.org/abs/2306.08118>
 4. HEPScore23 results: <https://w3.hepix.org/benchmarking/scores_HS23.html>
 5. Geekbench: <https://www.geekbench.com/>
+6. Geekbench 7 result of a Dell PowerEdge R740: <https://browser.geekbench.com/v7/cpu/492083>
 
 ## License
 This project is licensed under the Apache v2 License - see the LICENSE file for details.
