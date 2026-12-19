@@ -157,6 +157,11 @@ The HS06 values use a fixed coefficient, 729 divided by the elapsed seconds, whi
 recent CPUs. It stays the same so that old and new results are comparable. Its error does not include
 the differences between CPU families, which can be much larger.
 
+It was compared in December 2026 with a server with two Intel Xeon Gold 6248R, whose HEPScore23 is 1162.3 [4]. With one
+instance per logical CPU the result was 1320.55, 14% higher. One reason is hyper-threading, which increases the total of
+this benchmark by 34% there, but usually less than 20% for HEPScore23. With one instance per physical core the
+coefficient would be about 740, if hyper-threading is worth 16% in HEPScore23 as in the Xeon Gold 6130.
+
 The results can also be given in other current scales, once they are calibrated in machines with a known score:
 
 | Scale | Benchmark | Score to use | Instances |
@@ -199,8 +204,18 @@ Then `--alternative` adds two columns for each calibrated scale, for example `GB
    where `s` makes it match both scores, the single-core one with 1 instance and the multi-core one with all the CPUs.
    Above the number of CPUs `n` does not grow any more. With several CPU models `s` is the average.
 
-As an example, an Intel i5-8500 (6 cores) with scores 1417 and 5811 in Geekbench 7 has `s = -0.077`. The shape
-between both points is an assumption, and so is any value for more cores than the calibrated machines.
+The file `calibration.csv` of the repository already has these calibrations, so `--alternative` works without any other.
+Your own ones are added to them.
+
+| CPU | Cores / logical CPUs | GB7 | GB7M | `s` | HS23 |
+|-----|----------------------|-----|------|-----|------|
+| Intel i5-8500 | 6 / 6 | 1417 | 5811 | -0.077 | |
+| Intel i7-11700 | 8 / 16 | 2062 | 9067 | -0.132 | |
+| 2 x Intel Xeon Gold 6248R | 48 / 96 | 1192 [6] | 20170 [6] | -0.140 | 1162.3 [4] |
+
+The scores of the Xeon were published for other servers with the same CPUs, the ones of Geekbench with Windows. The error
+of GB7 is about 23% for one instance, 27% for 16 and 40% for 96, because the CPUs are quite different. The shape of the
+curve between 1 instance and all the CPUs is an assumption.
 
 ## References
 1. HEPSPEC06: <https://w3.hepix.org/benchmarking/HS06.html>
@@ -208,6 +223,7 @@ between both points is an assumption, and so is any value for more cores than th
 3. HEPScore: A new CPU benchmark for the WLCG, <https://arxiv.org/abs/2306.08118>
 4. HEPScore23 results: <https://w3.hepix.org/benchmarking/scores_HS23.html>
 5. Geekbench: <https://www.geekbench.com/>
+6. Geekbench 7 result of a Dell PowerEdge R740: <https://browser.geekbench.com/v7/cpu/492083>
 
 ## License
 This project is licensed under the Apache v2 License - see the LICENSE file for details.
